@@ -24,6 +24,11 @@ def _make_ctx(**overrides) -> PipelineContext:
         pm_mid=0.56,
         pm_depth_1pct=50_000,
         pm_spread_bps=357,
+        no_token_id="t1-no",
+        no_pm_best_bid=0.43,
+        no_pm_best_ask=0.45,
+        no_pm_depth_1pct=40_000,
+        no_pm_spread_bps=465,
         positions=[],
         risk_state={"loss_remaining": 2000, "open_count": 0, "dd_pct": 0},
         strike_price=100_000,
@@ -39,6 +44,7 @@ class TestMispricingNode:
         ctx = _make_ctx()
         ctx = await mispricing_node(ctx)
         assert ctx.side == "BUY_YES"
+        assert ctx.exec_token_id == "t1"
         assert not ctx.abort
 
     @pytest.mark.asyncio
@@ -50,6 +56,19 @@ class TestMispricingNode:
         ctx = _make_ctx(trigger=trigger)
         ctx = await mispricing_node(ctx)
         assert ctx.side == "BUY_NO"
+        assert ctx.exec_token_id == "t1-no"
+        assert ctx.pm_best_bid == 0.43
+
+    @pytest.mark.asyncio
+    async def test_buy_no_aborts_without_no_token(self):
+        trigger = EdgeTrigger(
+            token_id="t1", edge_bps=-350, model_prob=0.40,
+            pm_prob=0.435, confidence=0, ts_ms=0,
+        )
+        ctx = _make_ctx(trigger=trigger, no_token_id="", no_pm_best_bid=0, no_pm_best_ask=0)
+        ctx = await mispricing_node(ctx)
+        assert ctx.abort
+        assert "cannot BUY_NO" in ctx.abort_reason
 
     @pytest.mark.asyncio
     async def test_abort_small_edge(self):

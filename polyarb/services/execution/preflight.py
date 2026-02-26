@@ -49,14 +49,32 @@ async def preflight_check(
     if pm_age > config.feed_stale_ms * 2:  # PM polls less frequently
         return False, f"PM feed stale: {pm_age}ms"
 
-    # 4. Edge re-check
-    edge = await state.get_edge(intent.market_id)
+    # 4. Edge re-check (always keyed on signal/YES token)
+    signal_token_id = intent.features.get("signal_token_id", intent.market_id)
+    edge = await state.get_edge(signal_token_id)
+    if edge is None and signal_token_id != intent.market_id:
+        edge = await state.get_edge(intent.market_id)
     if edge is None:
         return False, "edge data missing"
 
-    edge_bps = abs(edge.get("edge_bps", 0))
-    if edge_bps < intent.exit_edge_bps:
-        return False, f"edge evaporated: {edge_bps:.1f}bps < {intent.exit_edge_bps}bps"
+    edge_bps = float(edge.get("edge_bps", 0.0))
+    edge_abs = abs(edge_bps)
+    min_edge_bps = float(intent.features.get("min_edge_bps", intent.exit_edge_bps))
+    if edge_abs < min_edge_bps:
+        return False, f"edge below entry threshold: {edge_abs:.1f}bps < {min_edge_bps:.1f}bps"
+
+    expected_sign = 1 if intent.action in ("BUY_YES", "SELL_NO") else -1
+    if edge_bps * expected_sign <= 0:
+        return False, f"edge flipped sign: {edge_bps:.1f}bps for action={intent.action}"
+
+    entry_edge_abs = abs(float(intent.features.get("edge_bps", 0.0)))
+    if entry_edge_abs > 0:
+        deterioration_ratio = edge_abs / entry_edge_abs
+        if deterioration_ratio < 0.5:
+            return (
+                False,
+                f"edge deteriorated: {edge_abs:.1f}bps from {entry_edge_abs:.1f}bps",
+            )
 
     # 5. Risk re-check
     risk = await state.get_risk_daily()

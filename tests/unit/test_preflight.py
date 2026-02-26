@@ -16,6 +16,7 @@ class MockRedisState:
         self._cex = None
         self._pm_best = None
         self._edge = None
+        self._edges = {}
         self._risk = {"loss_remaining": 2000, "open_count": 0}
 
     async def get_cex_best(self, symbol):
@@ -25,6 +26,8 @@ class MockRedisState:
         return self._pm_best
 
     async def get_edge(self, token_id):
+        if self._edges:
+            return self._edges.get(token_id)
         return self._edge
 
     async def get_risk_daily(self):
@@ -109,3 +112,57 @@ class TestPreflight:
         ok, reason = await preflight_check(_make_intent(now), state, config)
         assert not ok
         assert "loss limit" in reason
+
+    @pytest.mark.asyncio
+    async def test_fails_edge_sign_flip(self):
+        now = timestamp_ms()
+        state = MockRedisState()
+        state._cex = CexTick(exchange="b", symbol="BTC/USDT", bid=100000, ask=100010, mid=100005, ts_ms=now)
+        state._pm_best = {"best_bid": 0.55, "best_ask": 0.57, "mid": 0.56, "ts_ms": now}
+        state._edge = {"edge_bps": -300}
+        config = ExecutionSettings()
+        intent = _make_intent(now)
+        intent.features = {"edge_bps": 500, "min_edge_bps": 200, "signal_token_id": "t1"}
+
+        ok, reason = await preflight_check(intent, state, config)
+        assert not ok
+        assert "flipped sign" in reason
+
+    @pytest.mark.asyncio
+    async def test_fails_edge_deterioration(self):
+        now = timestamp_ms()
+        state = MockRedisState()
+        state._cex = CexTick(exchange="b", symbol="BTC/USDT", bid=100000, ask=100010, mid=100005, ts_ms=now)
+        state._pm_best = {"best_bid": 0.55, "best_ask": 0.57, "mid": 0.56, "ts_ms": now}
+        state._edge = {"edge_bps": 140}
+        config = ExecutionSettings()
+        intent = _make_intent(now)
+        intent.features = {"edge_bps": 400, "min_edge_bps": 100, "signal_token_id": "t1"}
+
+        ok, reason = await preflight_check(intent, state, config)
+        assert not ok
+        assert "deteriorated" in reason
+
+    @pytest.mark.asyncio
+    async def test_uses_signal_token_for_edge(self):
+        now = timestamp_ms()
+        state = MockRedisState()
+        state._cex = CexTick(exchange="b", symbol="BTC/USDT", bid=100000, ask=100010, mid=100005, ts_ms=now)
+        state._pm_best = {"best_bid": 0.43, "best_ask": 0.45, "mid": 0.44, "ts_ms": now}
+        state._edges = {"yes-token": {"edge_bps": -300}}
+        config = ExecutionSettings()
+        intent = _make_intent(now).model_copy(
+            update={
+                "action": "BUY_NO",
+                "market_id": "no-token",
+                "features": {
+                    "edge_bps": -450,
+                    "min_edge_bps": 200,
+                    "signal_token_id": "yes-token",
+                },
+            }
+        )
+
+        ok, reason = await preflight_check(intent, state, config)
+        assert ok
+        assert reason == "ok"

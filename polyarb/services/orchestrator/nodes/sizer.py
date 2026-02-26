@@ -13,11 +13,8 @@ import math
 from ....common.utils import clamp, safe_div
 from ..pipeline import PipelineContext
 
-BANKROLL = 100_000  # Overridden by config
 KELLY_FRACTION = 0.25  # Quarter-Kelly for safety
 EDGE_SCALE = 1000  # Normalize edge_bps
-MAX_POSITION_USD = 50_000
-DEPTH_FRACTION = 0.10  # Max 10% of 1pct depth
 MIN_SIZE_USD = 10  # Minimum order size
 
 
@@ -39,17 +36,17 @@ async def sizer_node(ctx: PipelineContext) -> PipelineContext:
     kelly_f = max(kelly_f, 0.0)
 
     # Apply fraction and confidence scaling
-    raw_size = BANKROLL * kelly_f * KELLY_FRACTION * conf
+    raw_size = ctx.bankroll * kelly_f * KELLY_FRACTION * conf
 
     # Cap by edge strength
     edge_multiplier = clamp(edge / EDGE_SCALE, 0.1, 2.0)
     raw_size *= edge_multiplier
 
     # Hard caps
-    size = min(raw_size, MAX_POSITION_USD)
+    size = min(raw_size, ctx.max_position_usd)
 
     # Depth cap: don't exceed 10% of available liquidity
-    depth_cap = ctx.pm_depth_1pct * DEPTH_FRACTION
+    depth_cap = ctx.pm_depth_1pct * ctx.liquidity_take_fraction
     if depth_cap > 0:
         size = min(size, depth_cap)
 

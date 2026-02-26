@@ -56,21 +56,24 @@ async def _check_exit(
     """Check if a position should be exited. Returns reason or None."""
     now = timestamp_ms()
     token_id = pos.get("market_id", "")
+    signal_token_id = pos.get("signal_token_id", token_id)
     opened = pos.get("opened_ts_ms", now)
+    max_hold_s = pos.get("exit_max_hold_s", config.max_hold_s)
+    exit_edge_bps = pos.get("exit_edge_bps", 50.0)
+    stop_loss_usd = pos.get("exit_stop_loss_usd", config.stop_loss_usd)
 
     # 1. Time stop
     age_s = (now - opened) / 1000
-    if age_s > config.max_hold_s:
-        return f"time_stop: {age_s:.0f}s > {config.max_hold_s}s"
+    if age_s > max_hold_s:
+        return f"time_stop: {age_s:.0f}s > {max_hold_s}s"
 
     # 2. Edge close
-    edge = await state.get_edge(token_id)
+    edge = await state.get_edge(signal_token_id)
     if edge:
         edge_bps = abs(edge.get("edge_bps", 0))
         # Exit if edge has collapsed below threshold
-        exit_edge = 50  # Default exit edge
-        if edge_bps < exit_edge:
-            return f"edge_close: {edge_bps:.1f}bps < {exit_edge}bps"
+        if edge_bps < exit_edge_bps:
+            return f"edge_close: {edge_bps:.1f}bps < {exit_edge_bps}bps"
 
     # 3. Loss stop (mark-to-market)
     entry_price = pos.get("entry_price", 0)
@@ -80,15 +83,15 @@ async def _check_exit(
         current_mid = pm_best.get("mid", entry_price)
         side = pos.get("side", "")
 
-        if side in ("BUY_YES", "SELL_NO"):
+        if side in ("BUY_YES", "BUY_NO"):
             # Long YES: profit if mid goes up
             mtm_pnl = (current_mid - entry_price) * (size_usd / entry_price)
         else:
-            # Short YES / long NO: profit if mid goes down
+            # Short token: profit if mid goes down
             mtm_pnl = (entry_price - current_mid) * (size_usd / entry_price)
 
-        if mtm_pnl < -config.stop_loss_usd:
-            return f"loss_stop: ${mtm_pnl:.2f} < -${config.stop_loss_usd}"
+        if mtm_pnl < -stop_loss_usd:
+            return f"loss_stop: ${mtm_pnl:.2f} < -${stop_loss_usd}"
 
     return None
 
@@ -117,7 +120,7 @@ async def _execute_exit(
     )
 
     # Determine exit side (opposite of entry)
-    if side in ("BUY_YES", "SELL_NO"):
+    if side in ("BUY_YES", "BUY_NO"):
         exit_side = "SELL"
     else:
         exit_side = "BUY"
@@ -163,8 +166,6 @@ async def _execute_exit(
         )
         await bus.publish(Topic.TRADE_FILLS, fill)
 
-        # Update risk state
-        await state.update_risk_pnl(pnl, 2000)
         metrics.counter("exits_total")
         metrics.gauge("pnl_last_trade", pnl)
         logger.info(
@@ -181,7 +182,7 @@ async def _execute_exit(
 def _calc_pnl(side: str, entry: float, exit: float, size_usd: float) -> float:
     """Calculate realized PnL for a closed position."""
     contracts = size_usd / entry if entry > 0 else 0
-    if side in ("BUY_YES", "SELL_NO"):
+    if side in ("BUY_YES", "BUY_NO"):
         return (exit - entry) * contracts
     else:
         return (entry - exit) * contracts

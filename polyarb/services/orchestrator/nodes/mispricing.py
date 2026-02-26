@@ -17,18 +17,34 @@ async def mispricing_node(ctx: PipelineContext) -> PipelineContext:
 
     edge_bps = ctx.edge_bps
 
-    if abs(edge_bps) < 200:  # Overridden by config in orchestrator main
+    if abs(edge_bps) < ctx.min_edge_bps:
         ctx.abort = True
-        ctx.abort_reason = f"edge too small: {edge_bps:.1f} bps"
+        ctx.abort_reason = f"edge too small: {edge_bps:.1f} bps < {ctx.min_edge_bps:.1f}"
         return ctx
 
     if edge_bps > 0:
         # model_prob > pm_prob → YES is underpriced → BUY YES
         ctx.side = "BUY_YES"
+        ctx.exec_token_id = ctx.trigger.token_id
         ctx.reasons.append(f"YES underpriced by {edge_bps:.0f}bps")
     else:
         # model_prob < pm_prob → YES is overpriced → BUY NO
+        if not ctx.no_token_id:
+            ctx.abort = True
+            ctx.abort_reason = "cannot BUY_NO: no neg_token_id discovered"
+            return ctx
+        if ctx.no_pm_best_bid <= 0 or ctx.no_pm_best_ask <= 0:
+            ctx.abort = True
+            ctx.abort_reason = "cannot BUY_NO: NO token book unavailable"
+            return ctx
         ctx.side = "BUY_NO"
+        ctx.exec_token_id = ctx.no_token_id
+        # Route sizing/liquidity checks to NO token order book.
+        ctx.pm_best_bid = ctx.no_pm_best_bid
+        ctx.pm_best_ask = ctx.no_pm_best_ask
+        ctx.pm_mid = (ctx.no_pm_best_bid + ctx.no_pm_best_ask) / 2
+        ctx.pm_depth_1pct = ctx.no_pm_depth_1pct
+        ctx.pm_spread_bps = ctx.no_pm_spread_bps
         ctx.reasons.append(f"YES overpriced by {abs(edge_bps):.0f}bps")
 
     return ctx

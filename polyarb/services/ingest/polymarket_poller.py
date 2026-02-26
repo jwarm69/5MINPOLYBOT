@@ -40,24 +40,28 @@ async def run_polymarket_poller(
     async with aiohttp.ClientSession() as session:
         while True:
             for market in markets:
-                try:
-                    book = await _fetch_orderbook(session, market.token_id)
-                    if book is not None:
-                        await bus.publish(Topic.PM_ORDERBOOK, book)
-                        metrics.counter("pm_books_total", token_id=market.token_id[:16])
-                        metrics.gauge(
-                            "pm_mid",
-                            book.mid,
-                            token_id=market.token_id[:16],
+                token_ids = [market.token_id]
+                if market.neg_token_id:
+                    token_ids.append(market.neg_token_id)
+                for token_id in token_ids:
+                    try:
+                        book = await _fetch_orderbook(session, token_id)
+                        if book is not None:
+                            await bus.publish(Topic.PM_ORDERBOOK, book)
+                            metrics.counter("pm_books_total", token_id=token_id[:16])
+                            metrics.gauge(
+                                "pm_mid",
+                                book.mid,
+                                token_id=token_id[:16],
+                            )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:
+                        logger.error(
+                            "pm_poller.error",
+                            token_id=token_id[:16],
+                            error=str(e),
                         )
-                except asyncio.CancelledError:
-                    raise
-                except Exception as e:
-                    logger.error(
-                        "pm_poller.error",
-                        token_id=market.token_id[:16],
-                        error=str(e),
-                    )
 
             # Health heartbeat
             hb = HealthHeartbeat(

@@ -76,11 +76,15 @@ async def execute_intent(
         "intent_id": intent.intent_id,
         "order_id": order_id,
         "market_id": token_id,
+        "signal_token_id": intent.features.get("signal_token_id", token_id),
         "side": intent.action,
         "entry_price": price,
         "size_usd": intent.size_usd,
         "strike_price": intent.features.get("strike_price", 0),
         "expiry_ts": intent.features.get("expiry_ts", 0),
+        "exit_edge_bps": intent.exit_edge_bps,
+        "exit_max_hold_s": intent.exit_max_hold_s,
+        "exit_stop_loss_usd": intent.exit_stop_loss_usd,
         "opened_ts_ms": timestamp_ms(),
     }
     await state.add_position(position)

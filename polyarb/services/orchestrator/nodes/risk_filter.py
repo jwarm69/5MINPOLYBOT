@@ -12,12 +12,6 @@ from __future__ import annotations
 
 from ..pipeline import PipelineContext
 
-MAX_CONCURRENT = 5
-MAX_POSITION_USD = 50_000
-MAX_DRAWDOWN_PCT = 5.0
-CORRELATION_THRESHOLD = 0.7
-
-
 async def risk_filter_node(ctx: PipelineContext) -> PipelineContext:
     risk = ctx.risk_state
 
@@ -30,16 +24,16 @@ async def risk_filter_node(ctx: PipelineContext) -> PipelineContext:
 
     # 2. Open position count
     open_count = risk.get("open_count", 0)
-    if open_count >= MAX_CONCURRENT:
+    if open_count >= ctx.max_concurrent:
         ctx.abort = True
-        ctx.abort_reason = f"max concurrent positions ({MAX_CONCURRENT})"
+        ctx.abort_reason = f"max concurrent positions ({ctx.max_concurrent})"
         return ctx
 
     # 3. Drawdown check
     dd_pct = risk.get("dd_pct", 0)
-    if dd_pct >= MAX_DRAWDOWN_PCT:
+    if dd_pct >= ctx.max_drawdown_pct:
         ctx.abort = True
-        ctx.abort_reason = f"drawdown {dd_pct:.1f}% >= {MAX_DRAWDOWN_PCT}%"
+        ctx.abort_reason = f"drawdown {dd_pct:.1f}% >= {ctx.max_drawdown_pct}%"
         return ctx
 
     # 4. Correlation proxy — block if already holding same-direction position
@@ -50,10 +44,14 @@ async def risk_filter_node(ctx: PipelineContext) -> PipelineContext:
         pos_expiry = pos.get("expiry_ts", 0)
 
         same_direction = pos_side == ctx.side
-        close_strike = abs(pos_strike - ctx.strike_price) < ctx.strike_price * 0.02
+        strike_band = ctx.strike_price * 0.02
+        strike_diff = abs(pos_strike - ctx.strike_price)
+        proximity = 0.0
+        if strike_band > 0:
+            proximity = max(0.0, 1.0 - (strike_diff / strike_band))
         same_expiry = pos_expiry == ctx.expiry_ts
 
-        if same_direction and close_strike and same_expiry:
+        if same_direction and same_expiry and proximity >= ctx.correlation_threshold:
             ctx.abort = True
             ctx.abort_reason = f"correlated position: {pos.get('intent_id', '?')}"
             return ctx

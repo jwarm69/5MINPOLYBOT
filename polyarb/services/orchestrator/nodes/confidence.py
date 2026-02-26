@@ -11,9 +11,6 @@ from __future__ import annotations
 from ....common.utils import clamp
 from ..pipeline import PipelineContext
 
-CONFIDENCE_MIN = 0.60  # Overridden by config
-
-
 async def confidence_node(ctx: PipelineContext) -> PipelineContext:
     # Normalize edge: 200bps = 0.0, 1000bps = 1.0
     edge_norm = clamp((abs(ctx.edge_bps) - 200) / 800, 0.0, 1.0)
@@ -32,8 +29,8 @@ async def confidence_node(ctx: PipelineContext) -> PipelineContext:
         f"confidence={confidence:.3f} (edge_n={edge_norm:.2f}, liq_n={liq_norm:.2f}, spr_pen={spread_penalty:.2f})"
     )
 
-    if confidence < CONFIDENCE_MIN:
+    if confidence < ctx.confidence_min:
         ctx.abort = True
-        ctx.abort_reason = f"confidence {confidence:.3f} < {CONFIDENCE_MIN}"
+        ctx.abort_reason = f"confidence {confidence:.3f} < {ctx.confidence_min:.3f}"
 
     return ctx
