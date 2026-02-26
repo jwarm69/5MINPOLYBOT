@@ -1,11 +1,18 @@
-"""Metrics abstraction — console (MVP) with Prometheus upgrade path."""
+"""Metrics abstraction — console or Prometheus, selected via config.
+
+Usage:
+    metrics = create_metrics(config.monitoring)
+"""
 
 from __future__ import annotations
 
 import time
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import structlog
+
+if TYPE_CHECKING:
+    from .config import MonitoringSettings
 
 logger = structlog.get_logger()
 
@@ -18,7 +25,7 @@ class MetricsCollector(Protocol):
 
 
 class ConsoleMetrics:
-    """MVP — logs metrics via structlog."""
+    """Logs metrics via structlog."""
 
     def __init__(self, prefix: str = "polyarb") -> None:
         self._prefix = prefix
@@ -40,45 +47,56 @@ class ConsoleMetrics:
 
 
 class PrometheusMetrics:
-    """Phase 2 — prometheus_client backed metrics."""
+    """prometheus_client backed metrics with lazy metric registration."""
 
-    def __init__(self) -> None:
-        self._counters: dict = {}
-        self._gauges: dict = {}
-        self._histograms: dict = {}
+    def __init__(self, prefix: str = "polyarb") -> None:
+        self._prefix = prefix
+        self._counters: dict[str, object] = {}
+        self._gauges: dict[str, object] = {}
+        self._histograms: dict[str, object] = {}
+
+    def _prom_name(self, name: str) -> str:
+        return f"{self._prefix}_{name}".replace(".", "_")
 
     def counter(self, name: str, value: float = 1, **labels: str) -> None:
         from prometheus_client import Counter
 
-        key = name
-        if key not in self._counters:
-            label_names = list(labels.keys()) if labels else []
-            self._counters[key] = Counter(name, name, label_names)
+        pname = self._prom_name(name)
+        if pname not in self._counters:
+            label_names = sorted(labels.keys()) if labels else []
+            self._counters[pname] = Counter(pname, name, label_names)
         if labels:
-            self._counters[key].labels(**labels).inc(value)
+            self._counters[pname].labels(**labels).inc(value)  # type: ignore[union-attr]
         else:
-            self._counters[key].inc(value)
+            self._counters[pname].inc(value)  # type: ignore[union-attr]
 
     def gauge(self, name: str, value: float, **labels: str) -> None:
         from prometheus_client import Gauge
 
-        key = name
-        if key not in self._gauges:
-            label_names = list(labels.keys()) if labels else []
-            self._gauges[key] = Gauge(name, name, label_names)
+        pname = self._prom_name(name)
+        if pname not in self._gauges:
+            label_names = sorted(labels.keys()) if labels else []
+            self._gauges[pname] = Gauge(pname, name, label_names)
         if labels:
-            self._gauges[key].labels(**labels).set(value)
+            self._gauges[pname].labels(**labels).set(value)  # type: ignore[union-attr]
         else:
-            self._gauges[key].set(value)
+            self._gauges[pname].set(value)  # type: ignore[union-attr]
 
     def histogram(self, name: str, value: float, **labels: str) -> None:
         from prometheus_client import Histogram
 
-        key = name
-        if key not in self._histograms:
-            label_names = list(labels.keys()) if labels else []
-            self._histograms[key] = Histogram(name, name, label_names)
+        pname = self._prom_name(name)
+        if pname not in self._histograms:
+            label_names = sorted(labels.keys()) if labels else []
+            self._histograms[pname] = Histogram(pname, name, label_names)
         if labels:
-            self._histograms[key].labels(**labels).observe(value)
+            self._histograms[pname].labels(**labels).observe(value)  # type: ignore[union-attr]
         else:
-            self._histograms[key].observe(value)
+            self._histograms[pname].observe(value)  # type: ignore[union-attr]
+
+
+def create_metrics(monitoring_config: MonitoringSettings) -> MetricsCollector:
+    """Factory — pick backend based on config."""
+    if monitoring_config.metrics_backend == "prometheus":
+        return PrometheusMetrics()
+    return ConsoleMetrics()

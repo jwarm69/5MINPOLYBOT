@@ -76,6 +76,17 @@ class ExecutionSettings(BaseSettings):
     liquidity_take_fraction: float = 0.10
 
 
+class MonitoringSettings(BaseSettings):
+    """Monitoring / observability config."""
+
+    model_config = {"env_prefix": "PARB_MONITORING__"}
+
+    metrics_backend: str = "console"  # "console" or "prometheus"
+    http_port: int = 9090
+    enable_status_endpoint: bool = True
+    daily_reset_hour_utc: int = 0  # Hour (0-23) for daily risk reset
+
+
 class AppSettings(BaseSettings):
     """Top-level application settings. Loads nested groups."""
 
@@ -92,6 +103,7 @@ class AppSettings(BaseSettings):
     risk: RiskSettings = Field(default_factory=RiskSettings)
     edge: EdgeSettings = Field(default_factory=EdgeSettings)
     execution: ExecutionSettings = Field(default_factory=ExecutionSettings)
+    monitoring: MonitoringSettings = Field(default_factory=MonitoringSettings)
 
 
 def load_settings() -> AppSettings:
