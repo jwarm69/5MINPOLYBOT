@@ -6,5 +6,36 @@ services:
     volumes:
       - redis-data:/data
 
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: polyarb
+      POSTGRES_PASSWORD: polyarb
+      POSTGRES_DB: polyarb
+    ports:
+      - "5432:5432"
+    volumes:
+      - tsdb-data:/home/postgres/pgdata/data
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prom-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: polyarb
+    volumes:
+      - grafana-data:/var/lib/grafana
+
 volumes:
   redis-data:
+  tsdb-data:
+  prom-data:
+  grafana-data:

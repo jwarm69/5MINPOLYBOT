@@ -101,6 +101,10 @@ async def execute_intent(
         metrics.counter("fills_total")
         filled = True
 
+        # Slippage tracking: compare intent price vs actual fill price
+        slippage_bps = abs(fill.price - intent.limit_price) / intent.limit_price * 10_000
+        metrics.histogram("slippage_bps", slippage_bps, side=intent.action)
+
         fill_order = OrderEvent(
             order_id=order_id,
             ts_ms=timestamp_ms(),
@@ -117,6 +121,7 @@ async def execute_intent(
             intent_id=intent.intent_id,
             price=price,
             size=round(size, 2),
+            slippage_bps=round(slippage_bps, 1),
         )
     else:
         # Live mode: poll for fill status

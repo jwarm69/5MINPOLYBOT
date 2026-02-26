@@ -49,6 +49,14 @@ async def preflight_check(
     if pm_age > config.feed_stale_ms * 2:  # PM polls less frequently
         return False, f"PM feed stale: {pm_age}ms"
 
+    # 3b. Order book depth staleness — check depth data is also fresh
+    pm_depth = await state.get_pm_depth(intent.market_id)
+    if pm_depth is None:
+        return False, "no PM depth data available"
+    depth_1pct = pm_depth.get("depth_usd_1pct", 0)
+    if depth_1pct <= 0:
+        return False, "PM order book has zero depth"
+
     # 4. Edge re-check (always keyed on signal/YES token)
     signal_token_id = intent.features.get("signal_token_id", intent.market_id)
     edge = await state.get_edge(signal_token_id)

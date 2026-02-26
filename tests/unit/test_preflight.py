@@ -15,6 +15,7 @@ class MockRedisState:
     def __init__(self):
         self._cex = None
         self._pm_best = None
+        self._pm_depth = {"depth_usd_1pct": 50000, "depth_usd_2pct": 100000, "spread_bps": 100}
         self._edge = None
         self._edges = {}
         self._risk = {"loss_remaining": 2000, "open_count": 0}
@@ -24,6 +25,9 @@ class MockRedisState:
 
     async def get_pm_best(self, token_id):
         return self._pm_best
+
+    async def get_pm_depth(self, token_id):
+        return self._pm_depth
 
     async def get_edge(self, token_id):
         if self._edges:
@@ -166,3 +170,31 @@ class TestPreflight:
         ok, reason = await preflight_check(intent, state, config)
         assert ok
         assert reason == "ok"
+
+    @pytest.mark.asyncio
+    async def test_fails_no_depth_data(self):
+        now = timestamp_ms()
+        state = MockRedisState()
+        state._cex = CexTick(exchange="b", symbol="BTC/USDT", bid=100000, ask=100010, mid=100005, ts_ms=now)
+        state._pm_best = {"best_bid": 0.55, "best_ask": 0.57, "mid": 0.56, "ts_ms": now}
+        state._pm_depth = None
+        state._edge = {"edge_bps": 300}
+        config = ExecutionSettings()
+
+        ok, reason = await preflight_check(_make_intent(now), state, config)
+        assert not ok
+        assert "depth" in reason.lower()
+
+    @pytest.mark.asyncio
+    async def test_fails_zero_depth(self):
+        now = timestamp_ms()
+        state = MockRedisState()
+        state._cex = CexTick(exchange="b", symbol="BTC/USDT", bid=100000, ask=100010, mid=100005, ts_ms=now)
+        state._pm_best = {"best_bid": 0.55, "best_ask": 0.57, "mid": 0.56, "ts_ms": now}
+        state._pm_depth = {"depth_usd_1pct": 0, "spread_bps": 500}
+        state._edge = {"edge_bps": 300}
+        config = ExecutionSettings()
+
+        ok, reason = await preflight_check(_make_intent(now), state, config)
+        assert not ok
+        assert "zero depth" in reason.lower()
